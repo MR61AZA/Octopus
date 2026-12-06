@@ -67,6 +67,17 @@
   th { color: var(--text-secondary); font-weight: 600; }
   .table-wrap { max-height: 420px; overflow: auto; }
   .error { padding: 24px; }
+  .cmp-row td { vertical-align: middle; }
+  .cmp-row.current td { font-weight: 650; }
+  .cmp-name small { display: block; color: var(--text-secondary); font-weight: 400; font-size: 12px; }
+  .bar { height: 8px; border-radius: 4px; background: var(--series-1); min-width: 2px; }
+  .cmp-row.current .bar { background: var(--text-primary); }
+  .save { font-variant-numeric: tabular-nums; }
+  .pill { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 12px; border: 1px solid var(--border); color: var(--text-secondary); margin-left: 6px; font-weight: 500; }
+  .cmp-wrap { overflow-x: auto; }
+  @media (max-width: 600px) { .barcol { display: none; } }
+  .cmp-wrap table td, .cmp-wrap table th { white-space: nowrap; }
+  .cmp-wrap td.cmp-name { white-space: normal; min-width: 170px; }
   .note { font-size: 12px; color: var(--text-secondary); margin-top: 6px; }
 </style>
 </head>
@@ -113,6 +124,15 @@
       <div class="chart-box short"><canvas id="rateChart" aria-label="Electricity unit rate"></canvas></div>
     </section>
   </div>
+
+  <section class="card chart-card" id="compareCard" hidden>
+    <div class="chart-head">
+      <div><h2>How your tariff compares</h2><div class="muted" id="cmpSub"></div></div>
+      <div class="seg" role="group" aria-label="Fuel" id="cmpFuel"></div>
+    </div>
+    <div class="cmp-wrap"><table id="cmpTable"></table></div>
+    <div class="note" id="cmpNote"></div>
+  </section>
 
   <section class="card">
     <details>
@@ -306,6 +326,49 @@
     : 'Gas readings used as kWh.');
   if (fuels.some(f => data.fuels[f].costs_estimated)) notes.push('Two-rate electricity: night rate assumed ' + (data.night_hours || '00:30 to 07:30 UTC') + '. Change NIGHT_START and NIGHT_END if your meter differs.');
   document.getElementById('notes').textContent = notes.join(' ');
+  // ---------- tariff comparison ----------
+  try {
+    const r = await fetch('data/compare.json', { cache: 'no-store' });
+    if (r.ok) {
+      const cmp = await r.json();
+      const cf = Object.keys(cmp.fuels);
+      if (cf.length) {
+        const card = document.getElementById('compareCard');
+        card.hidden = false;
+        const fuelEl = document.getElementById('cmpFuel');
+        fuelEl.innerHTML = cf.map((f, i) => `<button data-fuel="${f}" aria-pressed="${i === 0}">${NAMES[f]}</button>`).join('');
+        const show = f => {
+          const x = cmp.fuels[f];
+          const rows = x.tariffs;
+          const mine = rows.find(t => t.current);
+          const max = Math.max(...rows.map(t => t.annual_cost));
+          document.getElementById('cmpSub').textContent =
+            `Your last ${x.days} days of ${NAMES[f].toLowerCase()} use (${Math.round(x.usage_kwh).toLocaleString('en-GB')} kWh), priced at today's rates, per year inc VAT`;
+          document.getElementById('cmpTable').innerHTML =
+            '<thead><tr><th>Tariff</th><th>Per year</th><th>vs yours</th><th class="barcol" style="width:30%"></th></tr></thead><tbody>' +
+            rows.map(t => {
+              const diff = mine ? t.annual_cost - mine.annual_cost : null;
+              const diffTxt = t.current ? '–' : diff == null ? '' :
+                (diff < 0 ? '−£' + Math.abs(diff).toFixed(0) : '+£' + diff.toFixed(0));
+              return `<tr class="cmp-row${t.current ? ' current' : ''}">
+                <td class="cmp-name">${t.name}${t.current ? '<span class="pill">Current</span>' : ''}
+                  <small>${t.type} · ${t.unit_rates} · ${t.standing_charge.toFixed(2)}p/day${t.requirement ? ' · ' + t.requirement : ''}</small></td>
+                <td class="save">£${t.annual_cost.toFixed(0)}</td>
+                <td class="save">${diffTxt}</td>
+                <td class="barcol"><div class="bar" style="width:${(t.annual_cost / max * 100).toFixed(1)}%"></div></td></tr>`;
+            }).join('') + '</tbody>';
+        };
+        fuelEl.addEventListener('click', e => {
+          const b = e.target.closest('button'); if (!b) return;
+          fuelEl.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+          show(b.dataset.fuel);
+        });
+        show(cf[0]);
+        document.getElementById('cmpNote').textContent =
+          'Estimates only. Agile and Tracker use their average prices from the last 30 days, which move with the season. Check exit fees on your current tariff and any eligibility rules before switching.';
+      }
+    }
+  } catch (e) { /* comparison is optional */ }
 })();
 </script>
 </body>
