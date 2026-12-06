@@ -30,7 +30,7 @@ ACCOUNT = os.environ.get("OCTOPUS_ACCOUNT", "").strip()
 DAYS_BACK = int(os.environ.get("DAYS_BACK") or 365)
 # SMETS2 gas meters report cubic metres, SMETS1 report kWh. Check against your bill.
 GAS_UNIT = (os.environ.get("GAS_UNIT") or "m3").strip().lower()
-GAS_CV = float(os.environ.get("GAS_CALORIFIC_VALUE") or 39.5)
+GAS_CV = float(os.environ.get("GAS_CALORIFIC_VALUE") or 39.1)
 DATA = Path(os.environ.get("DATA_DIR", "data"))
 
 UTC = timezone.utc
