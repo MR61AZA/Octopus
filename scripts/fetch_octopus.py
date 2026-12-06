@@ -181,28 +181,59 @@ def to_kwh(fuel, value):
 
 # ---------- tariffs ----------
 
+# Economy 7 style night window, in UTC (smart meters do not shift for BST).
+NIGHT_START = os.environ.get("NIGHT_START") or "00:30"
+NIGHT_END = os.environ.get("NIGHT_END") or "07:30"
+
+
+def _mins(hhmm):
+    h, m = hhmm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def is_night(t):
+    m = t.hour * 60 + t.minute
+    a, b = _mins(NIGHT_START), _mins(NIGHT_END)
+    return a <= m < b if a < b else (m >= a or m < b)
+
+
+def _lookup(starts, rates, t):
+    i = bisect.bisect_right(starts, t) - 1
+    if i < 0:
+        return None
+    r = rates[i]
+    vt = parse(r.get("valid_to"))
+    if vt is None or t < vt:
+        return r["value_inc_vat"]
+    return None
+
+
+def _index(rates):
+    rates = sorted(rates, key=lambda r: r["valid_from"])
+    return [parse(r["valid_from"]) for r in rates], rates
+
+
 class RateTable:
     """Unit rates or standing charges, looked up by time, respecting agreement periods."""
 
     def __init__(self):
-        self.blocks = []  # (agreement_from, agreement_to, starts[], rates[])
+        self.blocks = []  # (agreement_from, agreement_to, resolver)
 
     def add(self, a_from, a_to, rates):
-        rates = sorted(rates, key=lambda r: r["valid_from"])
-        starts = [parse(r["valid_from"]) for r in rates]
-        self.blocks.append((a_from, a_to, starts, rates))
+        starts, rs = _index(rates)
+        self.blocks.append((a_from, a_to, lambda t: _lookup(starts, rs, t)))
+
+    def add_two_rate(self, a_from, a_to, day, night):
+        ds, dr = _index(day)
+        ns, nr = _index(night)
+        self.blocks.append((a_from, a_to,
+                            lambda t: _lookup(ns, nr, t) if is_night(t) else _lookup(ds, dr, t)))
 
     def at(self, t):
-        for a_from, a_to, starts, rates in self.blocks:
+        for a_from, a_to, resolve in self.blocks:
             if t < a_from or (a_to and t >= a_to):
                 continue
-            i = bisect.bisect_right(starts, t) - 1
-            if i < 0:
-                return None
-            r = rates[i]
-            vt = parse(r.get("valid_to"))
-            if vt is None or t < vt:
-                return r["value_inc_vat"]
+            return resolve(t)
         return None
 
 
@@ -228,7 +259,10 @@ def load_tariffs(s, window_from, window_to):
         if reg == "1R":
             units.add(a_from, a_to, get_all(base + "/standard-unit-rates/", period, auth=False))
         else:
-            unsupported = True  # Economy 7 day/night: night hours vary by meter, so no unit cost
+            unsupported = True  # two-rate: night hours assumed from NIGHT_START/NIGHT_END
+            units.add_two_rate(a_from, a_to,
+                               get_all(base + "/day-unit-rates/", period, auth=False),
+                               get_all(base + "/night-unit-rates/", period, auth=False))
         standing.add(a_from, a_to, get_all(base + "/standing-charges/", period, auth=False))
     return units, standing, current_name, unsupported
 
@@ -289,7 +323,7 @@ def main():
     if not supplies:
         sys.exit("No import meters found on this account.")
 
-    summary = {"updated": iso(datetime.now(UTC)), "fuels": {}}
+    summary = {"updated": iso(datetime.now(UTC)), "night_hours": f"{NIGHT_START} to {NIGHT_END} UTC", "fuels": {}}
     for fuel, s in supplies.items():
         serial = pick_serial(s)
         if not serial:

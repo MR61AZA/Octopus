@@ -35,6 +35,8 @@ jobs:
           GAS_UNIT: ${{ vars.GAS_UNIT }}
           DAYS_BACK: ${{ vars.DAYS_BACK }}
           OCTOPUS_API_BASE: ${{ vars.OCTOPUS_API_BASE }}
+          NIGHT_START: ${{ vars.NIGHT_START }}
+          NIGHT_END: ${{ vars.NIGHT_END }}
 
       - name: Save data to the repo
         run: |

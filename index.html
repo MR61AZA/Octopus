@@ -284,7 +284,7 @@
       options: lineOpts(v => v.toFixed(2) + ' kWh')
     });
     const rates = hh.map(p => p.rate);
-    const varies = new Set(rates.filter(r => r != null)).size > 2;
+    const varies = new Set(rates.filter(r => r != null)).size > 1;
     if (varies) {
       new Chart(document.getElementById('rateChart'), {
         type: 'line',
@@ -304,7 +304,7 @@
   if (data.fuels.gas) notes.push(data.fuels.gas.gas_unit === 'm3'
     ? 'Gas converted from m³ to kWh (×1.02264 × calorific value ÷ 3.6).'
     : 'Gas readings used as kWh.');
-  if (fuels.some(f => data.fuels[f].costs_estimated)) notes.push('Economy 7 unit costs are not calculated; costs show standing charge only.');
+  if (fuels.some(f => data.fuels[f].costs_estimated)) notes.push('Two-rate electricity: night rate assumed ' + (data.night_hours || '00:30 to 07:30 UTC') + '. Change NIGHT_START and NIGHT_END if your meter differs.');
   document.getElementById('notes').textContent = notes.join(' ');
 })();
 </script>
