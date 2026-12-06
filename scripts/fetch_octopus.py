@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-API = os.environ.get("OCTOPUS_API_BASE", "https://api.octopus.energy/v1").rstrip("/")
+API = (os.environ.get("OCTOPUS_API_BASE") or "https://api.oegb-kraken.energy/v1").rstrip("/")
 KEY = os.environ.get("OCTOPUS_API_KEY", "").strip()
 ACCOUNT = os.environ.get("OCTOPUS_ACCOUNT", "").strip()
 DAYS_BACK = int(os.environ.get("DAYS_BACK") or 365)

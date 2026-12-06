@@ -34,6 +34,7 @@ jobs:
           OCTOPUS_ACCOUNT: ${{ secrets.OCTOPUS_ACCOUNT }}
           GAS_UNIT: ${{ vars.GAS_UNIT }}
           DAYS_BACK: ${{ vars.DAYS_BACK }}
+          OCTOPUS_API_BASE: ${{ vars.OCTOPUS_API_BASE }}
 
       - name: Save data to the repo
         run: |
