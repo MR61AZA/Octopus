@@ -25,7 +25,7 @@ REQUIREMENTS = [
     ("SNUG", "Needs storage or electric heating"),
     ("POWER-PACK", "Needs an eligible EV"),
 ]
-SKIP_WORDS = ("EXPORT", "OUTGOING", "PREPAY", "BUSINESS", "BB-", "FAMILY", "SPORT")
+SKIP_WORDS = ("ZERO", "EXPORT", "OUTGOING", "PREPAY", "BUSINESS", "BB-", "FAMILY", "SPORT")
 
 
 def requirement(code):
