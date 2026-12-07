@@ -3,7 +3,13 @@ name: Update energy data
 on:
   schedule:
     - cron: "17 9 * * *"   # daily, 09:17 UTC (readings for yesterday are usually in by then)
-  workflow_dispatch:        # lets you run it by hand from the Actions tab
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/**"
+      - "index.html"
+      - ".github/workflows/**"        # lets you run it by hand from the Actions tab
 
 permissions:
   contents: write
