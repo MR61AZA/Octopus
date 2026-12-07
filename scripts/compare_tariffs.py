@@ -193,7 +193,7 @@ def main():
                 continue
             if not priced:
                 continue
-            name = (p or {}).get("display_name") or prod
+            name = (p or {}).get("display_name") or ("Your current tariff" if is_current else prod)
             if two:
                 name += " (day/night)"
             results.append({
