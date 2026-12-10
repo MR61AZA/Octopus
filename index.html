@@ -89,6 +89,22 @@
   .dearer { color: var(--text-secondary); }
   .cmp-row.needs td { opacity: .55; }
   .cmp-row.needs .cheaper { color: inherit; }
+  /* Phones: compact totals, and each tariff becomes a small stacked card */
+  @media (max-width: 600px) {
+    .cmp-total { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .cmp-total > div { padding: 8px; }
+    .cmp-total .label { font-size: 12px; }
+    .cmp-total .value { font-size: 18px; }
+    .cmp-total .sub { font-size: 11px; }
+    .cmp-wrap { overflow-x: visible; }
+    .cmp-wrap table, .cmp-wrap tbody { display: block; }
+    .cmp-wrap thead { display: none; }
+    .cmp-wrap tr.cmp-row { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+    .cmp-wrap tr.cmp-row td { border: 0; padding: 0; white-space: normal; }
+    .cmp-wrap tr.cmp-row td.cmp-name { grid-column: 1 / -1; min-width: 0; margin-bottom: 4px; }
+    .cmp-wrap tr.cmp-row td.save:nth-child(2) { text-align: left; font-size: 15px; }
+    .cmp-wrap tr.cmp-row td.save:nth-child(3) { text-align: right; }
+  }
 </style>
 </head>
 <body>
