@@ -288,14 +288,21 @@ def load_tariffs(s, window_from, window_to):
             "period_to": iso(min(a_to or window_to, window_to)),
             "page_size": 1500,
         }
-        if reg == "1R":
-            units.add(a_from, a_to, get_all(base + "/standard-unit-rates/", period, auth=False))
-        else:
-            unsupported = True  # two-rate: night hours assumed from NIGHT_START/NIGHT_END
-            units.add_two_rate(a_from, a_to,
-                               get_all(base + "/day-unit-rates/", period, auth=False),
-                               get_all(base + "/night-unit-rates/", period, auth=False))
-        standing.add(a_from, a_to, get_all(base + "/standing-charges/", period, auth=False))
+        try:
+            if reg == "1R":
+                units.add(a_from, a_to, get_all(base + "/standard-unit-rates/", period, auth=False))
+            else:
+                unsupported = True  # two-rate: night hours assumed from NIGHT_START/NIGHT_END
+                units.add_two_rate(a_from, a_to,
+                                   get_all(base + "/day-unit-rates/", period, auth=False),
+                                   get_all(base + "/night-unit-rates/", period, auth=False))
+            standing.add(a_from, a_to, get_all(base + "/standing-charges/", period, auth=False))
+        except urllib.error.HTTPError as e:
+            # Public price lists only; no keys or account details in this address.
+            detail = e.read().decode(errors="replace")[:300]
+            print(f"WARNING: could not get prices for tariff {a['tariff_code']} "
+                  f"({period['period_from'][:10]} to {period['period_to'][:10]}): HTTP {e.code} {detail}. "
+                  "Costs for those dates will show as £0.")
     return units, standing, current_name, unsupported
 
 
