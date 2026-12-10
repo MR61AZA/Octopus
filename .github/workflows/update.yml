@@ -13,8 +13,6 @@ on:
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
 
 concurrency:
   group: energy
@@ -23,9 +21,6 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -69,13 +64,6 @@ jobs:
           cp index.html _site/
           cp data/summary.json _site/data/
           cp data/compare.json _site/data/ 2>/dev/null || true
-
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-      - id: deploy
-        uses: actions/deploy-pages@v4
 
       - name: Publish to Neocities
         uses: bcomnes/deploy-to-neocities@v3
