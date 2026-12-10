@@ -120,13 +120,15 @@
     <div class="seg" role="group" aria-label="Date range" id="range">
       <button data-days="30" aria-pressed="true">30 days</button>
       <button data-days="90" aria-pressed="false">90 days</button>
-      <button data-days="365" aria-pressed="false">12 months</button>
+      <button data-days="365" aria-pressed="false">1 year</button>
+      <button data-days="730" aria-pressed="false" hidden>2 years</button>
+      <button data-days="99999" aria-pressed="false" hidden>All</button>
     </div>
   </div>
 
   <section class="card chart-card">
     <div class="chart-head">
-      <div><h2>Daily use</h2><div class="muted">kWh per day</div></div>
+      <div><h2 id="useTitle">Daily use</h2><div class="muted" id="useSub">kWh per day</div></div>
       <div class="legend" id="legend-use"></div>
     </div>
     <div class="chart-box"><canvas id="useChart" aria-label="Daily energy use in kWh"></canvas></div>
@@ -134,10 +136,23 @@
 
   <section class="card chart-card">
     <div class="chart-head">
-      <div><h2>Daily cost</h2><div class="muted">£ per day, including standing charges and VAT</div></div>
+      <div><h2 id="costTitle">Daily cost</h2><div class="muted" id="costSub">£ per day, including standing charges and VAT</div></div>
       <div class="legend" id="legend-cost"></div>
     </div>
     <div class="chart-box"><canvas id="costChart" aria-label="Daily cost in pounds"></canvas></div>
+  </section>
+
+  <section class="card chart-card" id="yoyCard" hidden>
+    <div class="chart-head">
+      <div><h2>This year compared with last year</h2><div class="muted" id="yoySub"></div></div>
+      <div class="seg" role="group" aria-label="Measure" id="yoyMode">
+        <button data-mode="cost" aria-pressed="true">£ cost</button>
+        <button data-mode="kwh" aria-pressed="false">kWh used</button>
+      </div>
+    </div>
+    <div class="cmp-advice" id="yoySummary"></div>
+    <div class="legend" id="yoyLegend" style="margin-bottom:6px"></div>
+    <div class="chart-box"><canvas id="yoyChart" aria-label="Monthly totals this year and last year"></canvas></div>
   </section>
 
   <div class="grid2" id="recent">
@@ -259,11 +274,39 @@
     y: { stacked, beginAtZero: true, grid: { color: C.grid }, border: { display: false }, ticks: { callback: yFmt, maxTicksLimit: 5 } }
   });
 
+  // Add up days into calendar months (used for the longer views)
+  const toMonths = days => {
+    const m = {};
+    days.forEach(d => {
+      const k = d.date.slice(0, 7);
+      const row = (m[k] ||= { date: k });
+      fuels.forEach(f => {
+        if (!d[f]) return;
+        const t = (row[f] ||= { kwh: 0, cost: 0 });
+        t.kwh += d[f].kwh; t.cost += d[f].cost;
+      });
+      row.n = (row.n || 0) + 1;
+    });
+    return Object.values(m).sort((a, b) => a.date.localeCompare(b.date));
+  };
+  const monthLabel = k => new Date(k + '-15T12:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
+
+  // Only offer the longer views when there is enough history for them
+  const spanDays = allDays.length ? (new Date(last.date) - new Date(allDays[0].date)) / 864e5 : 0;
+  if (spanDays > 400) document.querySelector('#range [data-days="730"]').hidden = false;
+  if (spanDays > 760) document.querySelector('#range [data-days="99999"]').hidden = false;
+
   let useChart, costChart;
   function drawRange(days) {
-    const rows = allDays.slice(-days);
-    const labels = rows.map(d => dayLabel(d.date));
-    const thin = days > 120;
+    const monthly = days > 400;
+    const rows = monthly ? toMonths(allDays.slice(-days)) : allDays.slice(-days);
+    const labels = rows.map(d => monthly ? monthLabel(d.date) : dayLabel(d.date));
+    const thin = days > 120 && !monthly;
+    const per = monthly ? 'month' : 'day';
+    document.getElementById('useTitle').textContent = monthly ? 'Monthly use' : 'Daily use';
+    document.getElementById('useSub').textContent = `kWh per ${per}`;
+    document.getElementById('costTitle').textContent = monthly ? 'Monthly cost' : 'Daily cost';
+    document.getElementById('costSub').textContent = `£ per ${per}, including standing charges and VAT`;
 
     useChart?.destroy();
     useChart = new Chart(document.getElementById('useChart'), {
@@ -301,8 +344,8 @@
 
     // table
     document.getElementById('table').innerHTML =
-      '<thead><tr><th>Date</th>' + fuels.map(f => `<th>${NAMES[f]} kWh</th><th>${NAMES[f]} £</th>`).join('') + '<th>Total £</th></tr></thead><tbody>' +
-      rows.slice().reverse().map(d => '<tr><td>' + d.date + '</td>' +
+      `<thead><tr><th>${monthly ? 'Month' : 'Date'}</th>` + fuels.map(f => `<th>${NAMES[f]} kWh</th><th>${NAMES[f]} £</th>`).join('') + '<th>Total £</th></tr></thead><tbody>' +
+      rows.slice().reverse().map(d => '<tr><td>' + (monthly ? monthLabel(d.date) : d.date) + '</td>' +
         fuels.map(f => `<td>${d[f] ? d[f].kwh.toFixed(2) : ''}</td><td>${d[f] ? d[f].cost.toFixed(2) : ''}</td>`).join('') +
         `<td>${fuels.reduce((s, f) => s + (d[f]?.cost || 0), 0).toFixed(2)}</td></tr>`).join('') + '</tbody>';
   }
@@ -314,6 +357,63 @@
     drawRange(+b.dataset.days);
   });
   drawRange(30);
+
+  // ---------- this year vs last year ----------
+  {
+    // Whole months only (a month counts if no more than 2 days are missing)
+    const months = toMonths(allDays).filter(m => {
+      const [y, mo] = m.date.split('-').map(Number);
+      return m.n >= new Date(y, mo, 0).getDate() - 2;
+    });
+    const byKey = Object.fromEntries(months.map(m => [m.date, m]));
+    const prevKey = k => (+k.slice(0, 4) - 1) + k.slice(4);
+    const pairs = months.slice(-12).filter(m => byKey[prevKey(m.date)]).map(m => [m, byKey[prevKey(m.date)]]);
+    if (pairs.length) {
+      document.getElementById('yoyCard').hidden = false;
+      const val = (m, mode) => fuels.reduce((s, f) => s + (m[f]?.[mode] || 0), 0);
+      const shortMonth = k => new Date(k + '-15T12:00').toLocaleDateString('en-GB', { month: 'short' });
+      const thisC = css('--text-primary'), lastC = css('--text-secondary');
+      document.getElementById('yoyLegend').innerHTML =
+        `<span><span class="swatch" style="background:${thisC}"></span>Last 12 months</span>` +
+        `<span><span class="swatch" style="background:${lastC};opacity:.45"></span>Same month, a year earlier</span>`;
+      document.getElementById('yoySub').textContent =
+        `${fuels.map(f => NAMES[f]).join(' and ').replace(' Gas', ' gas')} together, month by month`;
+      let yoyChart;
+      const drawYoy = mode => {
+        const fmt = v => mode === 'cost' ? '£' + Math.round(v).toLocaleString('en-GB') : Math.round(v).toLocaleString('en-GB') + ' kWh';
+        const now = pairs.reduce((s, [a]) => s + val(a, mode), 0);
+        const before = pairs.reduce((s, [, b]) => s + val(b, mode), 0);
+        const pct = before ? Math.round((now - before) / before * 100) : 0;
+        const span = pairs.length === 12 ? 'Over the last 12 months' : `Over the ${pairs.length} month${pairs.length > 1 ? 's' : ''} we can compare`;
+        document.getElementById('yoySummary').innerHTML =
+          `${span} you ${mode === 'cost' ? 'spent' : 'used'} <b>${fmt(now)}</b>, against ${fmt(before)} a year earlier: ` +
+          (Math.abs(pct) < 1 ? '<b>about the same</b>.' :
+           pct < 0 ? `<b class="cheaper">${Math.abs(pct)}% less</b>.` : `<b>${pct}% more</b>.`);
+        yoyChart?.destroy();
+        yoyChart = new Chart(document.getElementById('yoyChart'), {
+          type: 'bar',
+          data: { labels: pairs.map(([a]) => shortMonth(a.date)), datasets: [
+            { label: 'A year earlier', data: pairs.map(([, b]) => val(b, mode)), backgroundColor: lastC + '73', borderRadius: 3 },
+            { label: 'Last 12 months', data: pairs.map(([a]) => val(a, mode)), backgroundColor: thisC, borderRadius: 3 }
+          ] },
+          options: {
+            maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+            plugins: { legend: { display: false }, tooltip: { ...tooltip, callbacks: {
+              title: items => { const [a, b] = pairs[items[0].dataIndex]; return monthLabel(a.date) + ' vs ' + monthLabel(b.date); },
+              label: c => ` ${c.dataset.label}: ${fmt(c.parsed.y)}` } } },
+            scales: axes(v => mode === 'cost' ? '£' + v : v + ' kWh', false)
+          }
+        });
+      };
+      const modeEl = document.getElementById('yoyMode');
+      modeEl.addEventListener('click', e => {
+        const b = e.target.closest('button'); if (!b) return;
+        modeEl.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+        drawYoy(b.dataset.mode);
+      });
+      drawYoy('cost');
+    }
+  }
 
   // ---------- half-hourly ----------
   const el = data.fuels.electricity;

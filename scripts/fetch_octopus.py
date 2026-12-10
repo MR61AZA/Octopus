@@ -27,7 +27,9 @@ from zoneinfo import ZoneInfo
 API = (os.environ.get("OCTOPUS_API_BASE") or "https://api.oegb-kraken.energy/v1").rstrip("/")
 KEY = os.environ.get("OCTOPUS_API_KEY", "").strip()
 ACCOUNT = os.environ.get("OCTOPUS_ACCOUNT", "").strip()
-DAYS_BACK = int(os.environ.get("DAYS_BACK") or 365)
+# How far back to keep history. Octopus only has readings from when your smart meter started
+# sending them (and you were with Octopus), so a large number just means "as far back as possible".
+DAYS_BACK = int(os.environ.get("DAYS_BACK") or 3650)
 # SMETS2 gas meters report cubic metres, SMETS1 report kWh. Check against your bill.
 GAS_UNIT = (os.environ.get("GAS_UNIT") or "m3").strip().lower()
 GAS_CV = float(os.environ.get("GAS_CALORIFIC_VALUE") or 39.1)
@@ -168,9 +170,39 @@ def update_consumption(fuel, s, serial, now):
     })
     for r in results:
         rows[iso(parse(r["interval_start"]))] = float(r["consumption"])
+    backfill(fuel, s, rows, now)
     save_csv(fuel, rows)
     print(f"{fuel}: {len(results)} readings fetched, {len(rows)} stored")
     return rows
+
+
+# Remembers how far back we have already asked Octopus, so older history is only fetched once.
+HISTORY = DATA / "history.json"
+
+
+def backfill(fuel, s, rows, now):
+    """Fetch readings older than what we have, back to DAYS_BACK, from every meter on the account."""
+    target = now - timedelta(days=DAYS_BACK)
+    checked = json.loads(HISTORY.read_text()) if HISTORY.exists() else {}
+    asked = parse(checked.get(fuel)) if checked.get(fuel) else None
+    oldest = parse(min(rows)) if rows else now
+    if (asked and asked <= target) or oldest <= target:
+        return
+    end = min(oldest, asked) if asked else oldest
+    added = 0
+    for serial in reversed(s["serials"]):  # older meters too, in case the meter was replaced
+        url = f"{API}/{s['path']}/{s['id']}/meters/{serial}/consumption/"
+        for r in get_all(url, {"period_from": iso(target), "period_to": iso(end),
+                               "page_size": 25000, "order_by": "period"}):
+            k = iso(parse(r["interval_start"]))
+            if k not in rows:
+                rows[k] = float(r["consumption"])
+                added += 1
+    checked[fuel] = iso(target)
+    DATA.mkdir(parents=True, exist_ok=True)
+    HISTORY.write_text(json.dumps(checked, indent=1))
+    first = min(rows)[:10] if rows else "none"
+    print(f"{fuel}: history backfill added {added} older readings; data now starts {first}")
 
 
 def to_kwh(fuel, value):

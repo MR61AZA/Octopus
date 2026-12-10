@@ -31,7 +31,7 @@ Under **Settings > Secrets and variables > Actions > Variables**:
 | Variable | Default | Meaning |
 |---|---|---|
 | `GAS_UNIT` | `m3` | SMETS2 gas meters report cubic metres. If yours is SMETS1 (reports kWh), set `kwh`. If gas kWh looks about 11 times too high or low against your bill, flip this. |
-| `DAYS_BACK` | `365` | How far back the dashboard and first backfill go. |
+| `DAYS_BACK` | `3650` | How far back to fetch and show history. Octopus only has readings from when your smart meter started sending them, so the default means "as far back as possible". Older readings are fetched once and then kept. |
 
 ## Privacy
 
