@@ -279,6 +279,8 @@ def load_tariffs(s, window_from, window_to):
             continue
         if a_from >= window_to:
             continue
+        if max(a_from, window_from) >= min(a_to or window_to, window_to):
+            continue  # empty agreement (starts and ends at the same moment)
         reg, product = tariff_parts(a["tariff_code"])
         if a_to is None or a_to > window_to:
             current_name = product
