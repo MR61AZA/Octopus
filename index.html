@@ -79,6 +79,16 @@
   .cmp-wrap table td, .cmp-wrap table th { white-space: nowrap; }
   .cmp-wrap td.cmp-name { white-space: normal; min-width: 170px; }
   .note { font-size: 12px; color: var(--text-secondary); margin-top: 6px; }
+  .cmp-total { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 10px 0 6px; }
+  .cmp-total > div { background: var(--bg); border-radius: 10px; padding: 10px 12px; }
+  .cmp-total .label { font-size: 13px; color: var(--text-secondary); }
+  .cmp-total .value { font-size: 22px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .cmp-total .sub { font-size: 12px; color: var(--text-secondary); }
+  .cmp-advice { font-size: 14px; margin: 4px 0 6px; }
+  .cheaper { color: #1a8a3a; }
+  .dearer { color: var(--text-secondary); }
+  .cmp-row.needs td { opacity: .55; }
+  .cmp-row.needs .cheaper { color: inherit; }
 </style>
 </head>
 <body>
@@ -127,7 +137,12 @@
 
   <section class="card chart-card" id="compareCard" hidden>
     <div class="chart-head">
-      <div><h2>How your tariff compares</h2><div class="muted" id="cmpSub"></div></div>
+      <div><h2>How your tariff compares</h2><div class="muted">What a year of your energy would cost at today's prices, including VAT and standing charges</div></div>
+    </div>
+    <div class="cmp-total" id="cmpTotal"></div>
+    <div class="cmp-advice" id="cmpAdvice"></div>
+    <div class="chart-head" style="margin-top:14px">
+      <div><h2 id="cmpTitle"></h2><div class="muted" id="cmpSub"></div></div>
       <div class="seg" role="group" aria-label="Fuel" id="cmpFuel"></div>
     </div>
     <div class="cmp-wrap"><table id="cmpTable"></table></div>
@@ -337,23 +352,86 @@
         card.hidden = false;
         const fuelEl = document.getElementById('cmpFuel');
         fuelEl.innerHTML = cf.map((f, i) => `<button data-fuel="${f}" aria-pressed="${i === 0}">${NAMES[f]}</button>`).join('');
+        const pounds = v => '£' + Math.round(v).toLocaleString('en-GB');
+        const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+        // Turn a tariff code such as E-2R-OE-FIX-18M-26-10-02-H into "Octopus 18M Fixed (October 2026)".
+        const nameFromCode = code => {
+          const m = /FIX-(\d+)M-(\d\d)-(\d\d)-\d\d/.exec(code || '');
+          if (m) return `Octopus ${m[1]}M Fixed (${MONTHS[+m[3] - 1]} 20${m[2]})`;
+          if (/-VAR-/.test(code || '')) return 'Flexible Octopus';
+          return 'Your tariff';
+        };
+        const typeFromCode = code => {
+          const m = /FIX-(\d+)M/.exec(code || '');
+          return m ? `Fixed for ${m[1]} months` : 'Variable';
+        };
+        const friendly = t => {
+          let name = t.name.replace(/ \(day\/night\)$/, '');
+          if (/^Your current tariff/.test(name)) name = nameFromCode(t.tariff_code);
+          return name;
+        };
+        const isDayNight = t => /\(day\/night\)$/.test(t.name) || /^E-2R-/.test(t.tariff_code || '');
+        const describe = t => {
+          const type = t.type === 'Your tariff' ? typeFromCode(t.tariff_code)
+            : t.type.replace(/^Fixed (\d+) months$/, 'Fixed for $1 months');
+          const price = isDayNight(t) ? t.unit_rates.replace(' day,', ' daytime,').replace(' night', ' overnight')
+            : t.unit_rates.includes(' to ') ? t.unit_rates.replace(' to ', '–') + ' depending on time of day'
+            : t.unit_rates;
+          const bits = [type + (isDayNight(t) ? ', day/night rates' : ''),
+                        'units ' + price + ' per kWh',
+                        t.standing_charge.toFixed(0) + 'p a day standing charge'];
+          if (t.requirement) bits.push('⚠ ' + t.requirement);
+          return bits.join(' · ');
+        };
+
+        // ---- totals across both fuels ----
+        const mineOf = f => cmp.fuels[f].tariffs.find(t => t.current);
+        const bestOf = f => cmp.fuels[f].tariffs.filter(t => !t.requirement).sort((a, b) => a.annual_cost - b.annual_cost)[0];
+        let total = 0, bestTotal = 0, allMine = true;
+        const tiles = cf.map(f => {
+          const mine = mineOf(f), best = bestOf(f);
+          if (!mine) { allMine = false; return ''; }
+          total += mine.annual_cost;
+          bestTotal += Math.min(mine.annual_cost, best ? best.annual_cost : Infinity);
+          return `<div><div class="label">${NAMES[f]}</div><div class="value">${pounds(mine.annual_cost)}</div>
+            <div class="sub">a year · about ${pounds(mine.annual_cost / 12)} a month</div></div>`;
+        });
+        if (allMine && cf.length > 1) tiles.push(`<div><div class="label">Total, both together</div><div class="value">${pounds(total)}</div>
+            <div class="sub">a year · about ${pounds(total / 12)} a month</div></div>`);
+        document.getElementById('cmpTotal').innerHTML = tiles.join('');
+        if (allMine) {
+          const saving = total - bestTotal;
+          const tips = cf.map(f => {
+            const mine = mineOf(f), best = bestOf(f);
+            return best && best.annual_cost < mine.annual_cost
+              ? `${NAMES[f].toLowerCase()}: ${friendly(best)} would be about ${pounds(mine.annual_cost - best.annual_cost)} a year cheaper` : null;
+          }).filter(Boolean);
+          document.getElementById('cmpAdvice').innerHTML = saving < 10
+            ? '✅ <b>You are already on the cheapest tariff you can get</b> without extra equipment (such as a heat pump, battery or electric car).'
+            : `💡 You could save about <b>${pounds(saving)} a year</b>. Cheapest without extra equipment, for ${tips.join('; for ')}.`;
+        }
+
+        // ---- one table per fuel ----
         const show = f => {
           const x = cmp.fuels[f];
           const rows = x.tariffs;
           const mine = rows.find(t => t.current);
           const max = Math.max(...rows.map(t => t.annual_cost));
+          document.getElementById('cmpTitle').textContent = `Every ${NAMES[f].toLowerCase()} tariff, cheapest first`;
           document.getElementById('cmpSub').textContent =
-            `Your last ${x.days} days of ${NAMES[f].toLowerCase()} use (${Math.round(x.usage_kwh).toLocaleString('en-GB')} kWh), priced at today's rates, per year inc VAT`;
+            `Based on the ${Math.round(x.usage_kwh).toLocaleString('en-GB')} kWh you used in the last ${x.days} days`;
           document.getElementById('cmpTable').innerHTML =
-            '<thead><tr><th>Tariff</th><th>Per year</th><th>vs yours</th><th class="barcol" style="width:30%"></th></tr></thead><tbody>' +
+            '<thead><tr><th>Tariff</th><th>Cost per year</th><th>Compared with yours</th><th class="barcol" style="width:25%"></th></tr></thead><tbody>' +
             rows.map(t => {
               const diff = mine ? t.annual_cost - mine.annual_cost : null;
-              const diffTxt = t.current ? '–' : diff == null ? '' :
-                (diff < 0 ? '−£' + Math.abs(diff).toFixed(0) : '+£' + diff.toFixed(0));
-              return `<tr class="cmp-row${t.current ? ' current' : ''}">
-                <td class="cmp-name">${t.name}${t.current ? '<span class="pill">Current</span>' : ''}
-                  <small>${t.type} · ${t.unit_rates} · ${t.standing_charge.toFixed(2)}p/day${t.requirement ? ' · ' + t.requirement : ''}</small></td>
-                <td class="save">£${t.annual_cost.toFixed(0)}</td>
+              const diffTxt = t.current ? 'Your tariff' : diff == null ? '' :
+                Math.abs(diff) < 1 ? 'Same' :
+                diff < 0 ? `<span class="cheaper">£${Math.abs(diff).toFixed(0)} cheaper</span>`
+                         : `<span class="dearer">£${diff.toFixed(0)} dearer</span>`;
+              return `<tr class="cmp-row${t.current ? ' current' : ''}${t.requirement ? ' needs' : ''}">
+                <td class="cmp-name">${friendly(t)}${t.current ? '<span class="pill">You are on this</span>' : ''}
+                  <small>${describe(t)}</small></td>
+                <td class="save">${pounds(t.annual_cost)}</td>
                 <td class="save">${diffTxt}</td>
                 <td class="barcol"><div class="bar" style="width:${(t.annual_cost / max * 100).toFixed(1)}%"></div></td></tr>`;
             }).join('') + '</tbody>';
@@ -365,7 +443,7 @@
         });
         show(cf[0]);
         document.getElementById('cmpNote').textContent =
-          'Estimates only. Agile and Tracker use their average prices from the last 30 days, which move with the season. Check exit fees on your current tariff and any eligibility rules before switching.';
+          'These are estimates: your last year of use priced at today\'s rates, so they won\'t exactly match past bills. Tariffs marked ⚠ need extra equipment. Agile prices change every half hour and are based on the last 30 days, so they swing with the season. Check exit fees on your current tariff before switching.';
       }
     }
   } catch (e) { /* comparison is optional */ }
